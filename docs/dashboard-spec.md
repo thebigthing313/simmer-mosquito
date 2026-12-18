@@ -119,9 +119,12 @@ reads them: **untreated** is still a derived state in `CONTEXT.md` (#991) and
 still the habitats explorer's `untreated` filter, and the rule is the docblock
 on `untreatedHabitatSql` in `habitats.ts`: the
 Habitat's latest live inspection in the 7 days ending today reads `heavy` or
-`very_heavy`, no application, source reduction or biocontrol action dated on
-or after it names the Habitat or the inspection, and no open Requested Control
-Action names the Habitat. The read's cost is settled: #1212 rewrote the
+`very_heavy`, no live Treatment dated on or after it names the Habitat or the
+inspection, and no open Requested Control Action names the Habitat. Only a
+Treatment clears it (ADR 0020): a Source Reduction or Biocontrol Action after a
+heavy reading leaves the Habitat untreated until a later inspection reads lower
+or the reading ages out of the window. A Treatment always holds a live line, so
+the fragment reads `treatments` alone. The read's cost is settled: #1212 rewrote the
 fragment to start from the Organization's inspections in the window, which
 took the habitats tile with `untreated=true` from 4.9 seconds to 1.5 ms on the
 clone. Bringing the banner back is a question about the page now, with one

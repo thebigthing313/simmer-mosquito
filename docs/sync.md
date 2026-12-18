@@ -26,14 +26,14 @@ is a plan rather than a description.
 - Eager and on-demand are declared per app, not per package: each module under
   `apps/web/src/lib/collections` declares its own `syncMode`, and the source
   installed at startup passes it to the collection factory. The matrix below is
-  what those fifty-three modules say, so a table that changes mode changes it
+  what those fifty-four modules say, so a table that changes mode changes it
   there and this table follows. `collection-modules.test.ts` holds the two to
   each other, so the matrix is checked rather than maintained by hand.
 - Web is online-only in v1. Mobile uses automatic scoped offline persistence.
 
 ## Web matrix
 
-Twenty-four eager, twenty-nine on-demand.
+Twenty-four eager, thirty on-demand.
 
 | Area | Eager | On-demand | Excluded |
 | --- | --- | --- | --- |
@@ -42,7 +42,7 @@ Twenty-four eager, twenty-nine on-demand.
 | Adult surveillance | `traps` | `collections`, `collection_species` | none |
 | Larval surveillance | none | `habitats`, `inspections`, `samples`, `sample_species` | none |
 | Field-work support | `tags`, `routes` | `tag_items`, `comments`, `additional_personnel`, `route_items`, `assignments`, `assignment_items` | none |
-| Control operations | `application_methods`, `source_reduction_methods`, `outreach_methods`, `biocontrol_methods`, `vehicles`, `equipment`, `insecticides`, `formulations`, `formulation_insecticides` | `applications`, `application_batches`, `insecticide_batches`, `source_reductions`, `outreach_actions`, `biocontrol_actions`, `requested_control_actions` | none |
+| Control operations | `application_methods`, `source_reduction_methods`, `outreach_methods`, `biocontrol_methods`, `vehicles`, `equipment`, `insecticides`, `formulations`, `formulation_insecticides` | `treatments`, `applications`, `application_batches`, `insecticide_batches`, `source_reductions`, `outreach_actions`, `biocontrol_actions`, `requested_control_actions` | none |
 | Public engagement | `notification_types` | `contacts`, `service_requests`, `notification_registrations`, `notification_registration_types`, `mission_notifications` | none |
 | Mission dispatch | none | `missions`, `mission_items` | none |
 | Weather | `weather_sources` | `weather_summaries` | `weather_source_subscriptions` |
@@ -280,8 +280,8 @@ organization database.
 | Larval inspections | three-year persisted history, older on request |
 | Samples / sample species | persisted with loaded parent inspections/detail workflows |
 | Control catalogs | eager and persisted |
-| Performed control actions | three-year persisted history, older on request |
-| Application batches | persisted with loaded applications |
+| Performed control actions, Treatments included | three-year persisted history on the operational date, older on request |
+| Chemical Applications and batch links | persisted with loaded Treatments |
 | Requested control actions | unresolved persisted automatically; resolved uses three-year history window |
 | Service requests | three-year persisted history |
 | Assignments / assignment items | three-year persisted history |
@@ -296,6 +296,9 @@ organization database.
 - Mobile history windows are based on domain operational dates, not audit
   `created_at` timestamps. Examples include collection dates/times, inspection
   dates, performed control action dates, and requested-action timestamps.
+- A Treatment and its lines are one replay-safe command. `recordTreatment` and
+  a PATCH carrying `reviseTreatmentLines` are each one queued command, and a
+  refused one holds back the queued commands that name the same Treatment.
 - Retention/pruning of older persisted rows is an explicit SIMMER sync concern,
   not assumed to be automatic TanStack DB persistence behavior.
 - Sync config should record rolling-window policies, and cleanup must not prune

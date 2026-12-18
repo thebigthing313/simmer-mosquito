@@ -8,16 +8,17 @@ import { Link } from '@tanstack/react-router';
 import { useLarvalEntryMode } from '../../../hooks/larval-surveillance/use-larval-entry-mode';
 import { controlTypeLabel, requestStatus } from '../../../hooks/queries/operations-view';
 import type {
-	HabitatHistoryApplication,
 	HabitatHistoryInspection,
 	HabitatHistoryRequest,
 	HabitatHistorySample,
 	HabitatHistorySampleRow,
 	HabitatHistorySourceReduction,
 	HabitatHistorySpecies,
+	HabitatHistoryTreatment,
 } from '../../../hooks/queries/use-habitat-history';
 import { useOrganizationClock } from '../../../hooks/use-organization-clock';
 import { formatCount } from '../../../lib/format-count';
+import { listTreatmentLines } from '../../../lib/list-treatment-lines';
 import { formatListDate } from '../../../lib/local-date';
 import { recordNoun } from '../../../lib/record-nouns';
 import { sampleName } from '../../../lib/sample-name';
@@ -165,38 +166,42 @@ export function SampleHistory({
 	);
 }
 
+/**
+ * The Treatments at this habitat, one row per Treatment with its products and
+ * their amounts in line order. The date opens the Treatment.
+ */
 export function ApplicationHistory({
 	applications,
 	habitatId,
 	isError,
 }: {
-	readonly applications: readonly HabitatHistoryApplication[];
+	readonly applications: readonly HabitatHistoryTreatment[];
 	readonly habitatId: string;
 	readonly isError: boolean;
 }) {
 	return (
 		<HistoryTab
 			empty={{
-				description: 'Control applications recorded on this habitat will show here.',
-				title: 'No Applications Yet',
+				description: 'Treatments recorded on this habitat will show here.',
+				title: 'No Treatments Yet',
 			}}
 			habitatId={habitatId}
 			head={
 				<>
 					<TableHead>Date</TableHead>
 					<TableHead>Applicator</TableHead>
-					<TableHead>Insecticide</TableHead>
+					<TableHead>Insecticides</TableHead>
 					<TableHead>Method</TableHead>
 					<TableHead className="text-right">Amount</TableHead>
 				</>
 			}
 			icon={<ApplicationIcon aria-hidden="true" />}
 			isError={isError}
-			noun={recordNoun('application')}
+			noun={recordNoun('treatment')}
 			rows={applications}
 			unavailable={{
-				description: 'Application history could not be loaded.',
-				title: 'Applications Unavailable',
+				description: 'Treatment history could not be loaded.',
+				title: 'Treatments Unavailable',
 			}}
 		>
 			{(application) => (
@@ -217,7 +222,12 @@ export function ApplicationHistory({
 							(application.applicatorName ?? 'Unknown')
 						)}
 					</TableCell>
-					<TableCell>{application.insecticideName ?? 'Unknown insecticide'}</TableCell>
+					<TableCell>
+						{listTreatmentLines(
+							application.lines,
+							(line) => line.insecticideName ?? 'Unknown insecticide',
+						)}
+					</TableCell>
 					<TableCell>
 						{application.applicationMethodId === null ? (
 							<AbsentValue />
@@ -226,7 +236,9 @@ export function ApplicationHistory({
 						)}
 					</TableCell>
 					<TableCell className="text-right tabular-nums">
-						{amountWithUnit(application.amountApplied, application.unitAbbreviation)}
+						{listTreatmentLines(application.lines, (line) =>
+							amountWithUnit(line.amount, line.unitAbbreviation),
+						)}
 					</TableCell>
 				</TableRow>
 			)}

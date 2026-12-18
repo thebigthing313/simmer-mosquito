@@ -1,5 +1,7 @@
 # @simmer-mosquito/admin
 
+## 0.7.6 — 2026-12-18
+
 ## 0.7.5 — 2026-10-29
 
 ### Patch Changes
