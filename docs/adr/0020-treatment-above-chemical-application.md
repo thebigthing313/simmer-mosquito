@@ -4,8 +4,9 @@ Date: 2026-11-15
 
 ## Status
 
-Accepted, not built. `docs/treatment-spec.md` is what gets built. Settled on the
-map in #1733, whose tickets hold the reasoning and the rejected alternatives.
+Accepted and built: the nine slices #1746 to #1754 landed on `feat/treatments`
+and merged into `develop` together. `docs/treatment-spec.md` is what was built.
+Settled on the map in #1733, whose tickets hold the reasoning and the rejected alternatives.
 
 ## Context
 

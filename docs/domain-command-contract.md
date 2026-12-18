@@ -57,7 +57,7 @@ PATCH  /commands/habitats/{id}   { intents: ['larvalSurveillance.updateHabitatDe
 DELETE /commands/habitats/{id}   { intents: ['larvalSurveillance.deleteHabitat'] }
 ```
 
-Fifty-four tables are served this way, carrying 273 of the 282 names in the
+Fifty-three tables are served this way, carrying 272 of the 281 names in the
 vocabulary. The modules are `apps/server/src/table-commands/`, one per table or
 per group of tables written together, and `dispatch.ts` is the mechanism they
 share. Both the server and the client derive the path from `commandPathFor` in
@@ -211,6 +211,19 @@ from a Route arrives with the stops it is made of; an Assignment created from a
 Route carries `route_id`. Those stay `snake_case`, because they are column
 names and a reader would take a `camelCase` spelling for an instruction. The
 module's own "Field names" section says which of its keys are not its columns.
+
+A child set that travels whole is spelled the same way. A Treatment is written
+with its Chemical Applications and their batch links in one request, so
+`controlOperations.recordTreatment` and `controlOperations.reviseTreatmentLines`
+on `/commands/treatments` carry an `applications` list of rows keyed by their
+own columns (`insecticide_id`, `amount_applied`, `application_unit_id`), each
+with an `application_batches` list of its own. A revise sends the full set the
+parent should have, and the server diffs it against what is stored: an id it
+has not seen inserts, a stored id updates, and a stored live row missing from
+the list soft-deletes. Sending the set rather than one change per child is what
+makes the save one replay-safe request, so a save that also edits the header
+names both intents in one PATCH. `docs/treatment-spec.md` has the rules the
+final set is checked against.
 
 ### The compiler checks it
 

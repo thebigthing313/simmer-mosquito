@@ -2385,16 +2385,19 @@ how a species count gets its taxon's name.
 The control action joins are not written in these hooks. `PERFORMED_ACTIONS`
 in `hooks/queries/performed-action-reads.ts` holds them for the four performed
 control actions, one entry per type: a join predicate for the method, for the
-product on a Chemical Application, for the unit on every type but an Outreach
-Action, and for whoever performed it, plus `measured`, which returns the
-method, performer, amount and unit columns under one set of field names. Before
+unit on every type but an Outreach Action and a Treatment, and for whoever
+performed it, plus `measured`, which returns the method, performer, amount and
+unit columns under one set of field names. The chemical type is two entries
+since ADR 0020: `treatments`, the visit, with its date, method and performer,
+and `treatmentLines`, the Chemical Applications under it, with the product,
+the amount and the unit and `of`, the correlation to its Treatment. Before
 #1428 about ten read hooks wrote those joins and columns out per type; eleven
 compose them from the module now, `useLinkedControlActions` and
 `useHabitatHistory` among them. A hook keeps its own `from`, `where`, ordering
 and the field names of the view it returns. The same module exports
 `controlActionBaseSelect`, the placement and audit fields (address, inspection,
 request, mission item, coordinates, metadata and the four audit columns) that
-`useApplication`, `useSourceReduction`, `useBiocontrolAction` and
+`useTreatment`, `useSourceReduction`, `useBiocontrolAction` and
 `useOutreachAction` project the same way. It leaves out `habitatId`, because an
 Outreach Action has no habitat.
 
@@ -2432,6 +2435,110 @@ now, and the card, row or thread draws the same words itself. The Inspection
 map card is the case that showed: it read only the name, so an inspection
 whose inspector's Profile was deleted said `Unassigned`, and it reads the id
 first now and says `Unknown`, as the detail page does.
+
+#### useInsecticideUsage, useControlActionsForDay and the Treatment readers
+
+A line has no date, place or person (ADR 0020), so every collection-backed
+reader starts from `treatments` and reads lines as `lines:
+treatmentLines(query, treatment)`, the correlated include in
+`hooks/queries/treatment-lines.ts`. Its `where` is `applications.treatment_id`
+alone, which the `applications` collection indexes, so the compiler loads lines
+by `treatment_id = any(...)` over the Treatments it matched. No query filters
+or sorts lines by a Treatment column: that moves the predicate off the table
+being loaded, and on an on-demand table it loads every line in the
+Organization (#1026). The product and unit names inside the include are `left`
+joins on two eager catalogs, so the include adds no second on-demand level,
+the shape that has 503'd over wide windows before.
+
+The noun follows the thing counted. `useControlActionsForDay`,
+`useDayActivity`, `useHabitatHistory` and `useLinkedControlActions` return one
+row per Treatment with its products in `lines`, so the Daily Control Actions
+panel's per-person count and kind breakdown, people-today, Daily Work, the
+habitat's Treatments tab and the inspection's linked-actions badge count a
+two-product job once. `useInsecticideUsage` rolls up lines, so the same job
+adds one Chemical Application to each product. `useActivityStrip` counts
+Treatments by date and loads no lines, because no cell counts a product. Each
+of the four hooks' suites seeds a two-product Treatment and asserts both
+counts.
+
+A hook that re-sorts after a `toArray` does so in JavaScript, for the reason
+under `useHabitatHistory`: the joined result arrives in key order.
+
+#### useTreatmentCard
+
+The map card's read of one Treatment, by id, with the method, applicator and
+address joined and the products through `treatmentLines`. It replaced
+`useApplication` on the card (#1752), because a card per Chemical Application
+drew one product of a two-product job and opened a detail page for a line.
+
+It is a card read and not the detail read. The detail page needs the rig, the
+custom fields and the audit columns, which the card never draws, and #1753
+owns that read; folding both into one hook would open the wider query on every
+map click. The batch names stay with `useApplicationBatchNames`, one call per
+line inside the card's line row, because a batch link names a line and not the
+Treatment.
+
+`useLiveQuery` directly rather than `useRecordById`, because the include needs
+the root query builder and `useRecordById` hands its callback only the
+builder it has already pointed at the collection.
+
+#### useTreatment
+
+The detail page's and the edit form's read of one Treatment (#1753), which
+replaced `useApplication`. It loads the Treatment by id and its lines by
+`treatment_id` through the same `treatmentLines` include the lists use, and
+joins the method, applicator, address, vehicle, equipment, Formulation and mix
+unit, all `left`, over eager catalogs. It stays apart from `useTreatmentCard`
+for the reason given there: the card would pay for the rig and the Formulation
+on every map click. `useLiveQuery` rather than `useRecordById`, for the same
+reason as the card.
+
+The edit form opens a Formulation Treatment on these saved lines, not on a
+recomputation from the recipe. The saved lines are the record of the recipe as
+it stood, and the server skips the recipe check on a revise that leaves them
+alone (`docs/treatment-spec.md`, "When the recipe check runs"), so recomputing
+on open would turn a batch-only edit into a refusal whenever the recipe had
+been edited since.
+
+#### useTreatmentBatchLinks
+
+The batch links on a Treatment's lines, with each link's own id, read by
+`inArray(application_id, lineIds)` once `useTreatment` has the line ids. The
+edit form needs the ids, not the names `useApplicationBatchNames` gives: a
+kept lot goes back in the revise with its stored link id, because the server
+refuses a stored link id sent with a different batch, and a removed line says
+how many links go with it. It replaced `useApplicationBatches`, which read one
+line at a time and fed the batch add and remove commands that ADR 0020
+retired.
+
+#### useTreatmentMutations
+
+Replaced `useApplicationMutations` (#1753). A create is one `recordTreatment`,
+or `recordTreatmentForMissionItem` off a stop, carrying every line and its
+batch links as `applications`, through `commandTransaction` with optimistic
+rows in `treatments`, `applications` and `application_batches`. The old create
+page looped over one command per product and reported "recorded 2 of 5" when
+the third was refused; that loop and its partial-failure branch are gone,
+because one Postgres transaction writes the Treatment and every line or none
+of them.
+
+An edit works out what moved. When the line set or any line's lots changed,
+the save is one PATCH through `commandTransaction` naming the header intents
+it touched beside `reviseTreatmentLines`, with the full set, so the lines on
+screen are confirmed with the header. `commandTransaction` takes the header
+intents as `alongside`, ahead of the one multi-row command, because a revise
+is multi-row and the header commands are not. When the lines stood still, the
+save is a header-only PATCH through `mutateCollection` on `treatments`, which
+waits on that collection alone. The Formulation set travels whole on either
+path: the builder refuses one of the three keys without the others, and the
+single-row diff would drop the two that did not change.
+
+A kept lot keeps its stored link id and a new one gets a new id, for the
+reason under `useTreatmentBatchLinks`. A line the form removed is left out of
+the set, which is how the revise removes it; the revise asks for no
+acknowledgement, so the form's struck-through row is the only warning. The
+delete names `deleteTreatment` and withholds `acknowledgedBatchDeletion` and
+`acknowledgedSupportRecordDeletion`; the lines go with the Treatment unasked.
 
 #### useInspection and useHabitatSuspense
 

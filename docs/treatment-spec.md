@@ -3,9 +3,9 @@
 What it takes to put a **Treatment** above **Chemical Application**: one record
 per visit holding what the visit shares, with one Chemical Application under it
 for each Insecticide that went out. ADR 0020 is the decision and why it was
-chosen; this is what gets built.
+chosen; this is what was built.
 
-Nothing here is built yet. Every decision below was settled on the map in #1733,
+All of it is built, through #1746 to #1754. Every decision below was settled on the map in #1733,
 whose ten tickets hold the reasoning and the rejected alternatives. Each section
 names the ticket it comes from. Where two tickets disagree, the later one wins,
 and the section says so. The full list of those conflicts, and of the gaps found
@@ -641,7 +641,22 @@ merges `feat/treatments` into `develop` records
 default. If the number gets anywhere near the 1 GB limit, the backfill splits
 into its own later migration.
 
-Measured: not yet. The build fills this in.
+Measured on 2026-12-18 against the local production clone, which holds 55,203
+`applications` rows, the newest created 2026-08-25. A `test_decoding` slot was
+created just before `pnpm db:migrate` and drained after it:
+
+- the migration ran in 17.3 seconds as one transaction;
+- it wrote 171 MB of WAL;
+- the slot decoded 114,095 changes, almost all of them one insert into `treatments` and
+  one update of `applications` per row plus the 3,683 support records whose
+  `entity_type` moved;
+- `pg_stat_replication_slots.total_bytes` read 64,183,370 (61 MB), with
+  `spill_bytes` at 0 under the default 64 MB `logical_decoding_work_mem`.
+
+That is about 1.2 KB of decoded change per row, so the 1 GB limit sits near
+900,000 rows, sixteen times the clone. One transaction stays. The decode came
+within 3 MB of the work-mem threshold, so a production table grown since the
+clone may spill to disk; spilling costs time, not the slot.
 
 ## Registers and gates
 

@@ -138,6 +138,7 @@ const CREATE_VERBS: Record<RecordType, CreateVerb> = {
 	serviceRequest: 'Create',
 	sourceReduction: 'Record',
 	trap: 'Create',
+	treatment: 'Record',
 	weatherStation: 'Create',
 };
 
@@ -529,7 +530,7 @@ export const webShellDomains: readonly WebShellDomain[] = [
 					},
 					{
 						id: 'chemical-create',
-						label: createLabel('application'),
+						label: createLabel('treatment'),
 						to: '/control-operations/chemical/create',
 						icon: iconRegistry.actions.add.icon,
 						action: {

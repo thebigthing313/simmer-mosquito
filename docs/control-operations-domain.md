@@ -22,9 +22,11 @@ The public seam re-exports implementation modules under
   catalog commands
 - `assets.ts`: vehicle and equipment commands
 - `products.ts`: insecticides, batches, formulations, formulation components,
-  and formulation expansion helpers
-- `actions.ts`: performed chemical application, source reduction, outreach,
-  and biocontrol action commands
+  and the formulation amount helper
+- `treatments.ts`: Treatment commands, each carrying its Chemical Application
+  lines
+- `actions.ts`: performed source reduction, outreach, and biocontrol action
+  commands
 - `requests.ts`: requested control action commands
 - `core.ts`: command context, common helper types, and shared control-operation
   validation utilities
@@ -38,8 +40,10 @@ Server `AuthContext` remains authoritative. Command context exists for command
 metadata, optimistic UI, offline replay, and client-side command logs, and must
 match the server-resolved context.
 
-Use the command namespace `controlOperations.*`. Use domain language
-`chemicalApplication` for the DB table currently named `applications`.
+Use the command namespace `controlOperations.*`. A **Treatment** (`treatments`)
+holds one visit's insecticide work, and each **Chemical Application** under it
+(`applications`, called a line) is one Insecticide and one amount (ADR 0020).
+Commands name the Treatment. A line has no command of its own.
 
 ### Method catalog commands
 
@@ -137,20 +141,24 @@ Formulation commands:
 
 Owners/admins manage formulations and formulation components.
 
-### Chemical Application commands
+### Treatment commands
 
-Chemical application commands:
+Treatment commands, all on `/commands/treatments`:
 
-- `controlOperations.recordChemicalApplication`
-- `controlOperations.updateChemicalApplicationFieldDetails`
-- `controlOperations.updateChemicalApplicationLocationAndContext`
-- `controlOperations.deleteChemicalApplication`
-- `controlOperations.addChemicalApplicationBatch`
-- `controlOperations.removeChemicalApplicationBatch`
+- `controlOperations.recordTreatment`
+- `controlOperations.updateTreatmentFieldDetails`
+- `controlOperations.updateTreatmentLocationAndContext`
+- `controlOperations.reviseTreatmentLines`
+- `controlOperations.deleteTreatment`
 
-Chemical applications are single-insecticide persisted records. A formulation
-may help calculate and generate several chemical application commands, but
-formulation use is not stored on the application row.
+`missionDispatch.recordTreatmentForMissionItem` records one from a mission stop
+(`docs/mission-dispatch-domain.md`).
+
+A Treatment holds at least one live line and at most one live line per
+Insecticide. A Formulation it was mixed from is stored on it, and its lines
+follow that recipe. The seven Chemical Application commands that came before,
+batch link commands included, are retired, and `/commands/applications` and
+`/commands/application_batches` take no commands.
 
 ### Non-chemical action commands
 
@@ -196,7 +204,8 @@ Control operations have three broad categories:
 
 - Operational catalogs: methods, vehicles, equipment, batches.
 - Compliance/product catalogs: insecticides and formulations.
-- Performed or requested work: chemical applications, source reductions,
+- Performed or requested work: Treatments and their Chemical Applications,
+  source reductions,
   outreach actions, biocontrol actions, and requested control actions.
 
 Actual control action tables represent performed work, not planned work. Future
@@ -213,7 +222,7 @@ helper behavior only.
 
 Commands require explicit units for:
 
-- chemical application `applicationUnitId`
+- Chemical Application line `application_unit_id`
 - source reduction `sourcesEliminatedUnitId`
 - biocontrol `releaseUnitId`
 - insecticide `defaultUnitId`
@@ -236,7 +245,7 @@ validate only context-free numeric and UUID shape rules.
 
 Unit type rules:
 
-- chemical application unit type must match the selected insecticide default
+- a Chemical Application line's unit type must match its Insecticide's default
   unit type
 - source reduction units allow `count`, `distance`, `area`, and `volume`
 - biocontrol units allow `count`, `volume`, and `weight`
@@ -301,7 +310,7 @@ Equipment:
   among non-deleted equipment
 
 Vehicles and equipment should gain `is_active` lifecycle fields in a follow-up
-schema migration. New chemical applications may select only active, non-deleted
+schema migration. New Chemical Applications may select only active, non-deleted
 vehicles/equipment. Existing inactive references remain valid for historical
 display and unchanged corrections.
 
@@ -372,7 +381,7 @@ blank values are not stored.
 `shorthand` is optional display/search convenience, not identity. It is not
 unique.
 
-New chemical applications may use only active, non-deleted insecticides.
+New Chemical Applications may use only active, non-deleted insecticides.
 Historical applications keep displaying inactive insecticides.
 
 Changing historically meaningful product fields requires
@@ -420,8 +429,8 @@ Batch commands are manager-and-above.
 `batchName` is required and unique per insecticide after trimming and case
 folding among non-deleted batches.
 
-New application batch links require active, non-deleted batches that belong to
-the selected application insecticide. Existing inactive batch links remain valid
+A new batch link on a line requires an active, non-deleted batch that belongs to
+the line's Insecticide. Existing inactive batch links remain valid
 for historical display. Removing a batch link is allowed even if the batch is
 now inactive.
 
@@ -438,16 +447,15 @@ used, not how much of the application amount came from each batch.
 
 ## Formulations
 
-Formulations are convenience calculators/templates only. They are not persisted
-on chemical applications.
-
-If a user applies a formulation with multiple insecticides, the UI/domain helper
-expands the formulation into separate `recordChemicalApplication` commands, one
-per component insecticide. Each persisted application row stores only its real
-insecticide, amount, unit, and optional batches.
-
-Do not add `applications.formulation_id` for v1. If users need historical
-formulation usage later, consider it in a future release.
+A Treatment may name the Formulation it was mixed from, with the amount of
+finished mix applied: `formulation_id`, `mix_amount` and `mix_unit_id`, all
+three set or all three null. There is no snapshot of the recipe. The lines are
+what went out, and while a Treatment names a Formulation its live lines are
+exactly the recipe's products, in the recipe's units, at the amounts
+`calculateFormulationComponentAmounts` gives for `mix_amount`. A crew that
+used something else records the Treatment product by product, which clears the
+reference. `mix_unit_id` is the Formulation's `batch_unit_id` at save time, so a
+later change to the recipe's unit does not reinterpret a saved amount.
 
 A formulation is a recipe stated the way a product label states it: one batch
 makes a given amount of finished mix and takes a given amount of each product.
@@ -485,36 +493,27 @@ should never have existed, and a component is proof that it did. So
 reaches first, and the flag is answered rather than asked. Delete the components
 first, or Deactivate.
 
-Formulation edits are prospective template edits and do not require historical
-acknowledgement because no historical application stores formulation usage.
+Formulation edits are prospective and need no historical acknowledgement.
+Editing a recipe, name or batch size changes no saved Treatment, because the
+recipe check runs only on a write that changes the reference, the mix amount or
+the lines. Deactivating a Formulation removes it from the picker and leaves
+existing references alone. Deleting one is refused while a live Treatment names
+it.
 
 ## Formulation helpers
 
-The control operations public seam exports pure formulation helpers:
+The control operations public seam exports one pure formulation helper,
+`calculateFormulationComponentAmounts`. It must not depend on DB access.
 
-- `calculateFormulationComponentAmounts`
-- `expandFormulationApplicationCommands`
+It accepts the amount of mix that went out, the formulation's `batchSize`, and
+its components. Applying `totalAmount` of a mix is `totalAmount / batchSize`
+batches, so each component scales by that factor and is returned in its own
+`unitId`: 0.5 lb per 26 gal, applied over 78 gal, is 1.5 lb. No unit conversion
+is performed or required.
 
-Helpers must not depend on DB access or persisted formulation usage.
-
-`calculateFormulationComponentAmounts` accepts the amount of mix that went out,
-the formulation's `batchSize`, and its components. Applying `totalAmount` of a
-mix is `totalAmount / batchSize` batches, so each component scales by that factor
-and is returned in its own `unitId`: 0.5 lb per 26 gal, applied over 78 gal, is
-1.5 lb. No unit conversion is performed or required.
-
-`expandFormulationApplicationCommands` should:
-
-- accept shared application context
-- accept caller-provided application IDs
-- record each generated application in its component's own `unitId`
-- accept optional per-component batch mappings
-- require caller-provided `applicationBatchId` values
-- return ordinary single-insecticide `RecordChemicalApplicationCommand` values
-- omit `formulationId` from command payloads
-
-Generated applications from one formulation expansion are not linked together in
-v1. Do not add `formulationRunId`, grouping IDs, or formulation snapshots.
+The web form computes a Formulation Treatment's lines with it, and the server
+recomputes them with it on write and compares exactly, so a recipe edited
+between the form loading and the save is a 400.
 
 If unit conversion becomes necessary, helpers should accept an injected unit
 conversion map rather than hard-coding database behavior.
@@ -569,7 +568,7 @@ a known feature without becoming linked to that record.
 
 Allowed context by command:
 
-- chemical application: `none`, `larval`, or `adult`
+- Treatment: `none`, `larval`, or `adult`
 - source reduction: `none` or `larval`
 - biocontrol: `none` or `larval`
 - outreach: `none` or larval `inspectionId`; no habitat-only outreach context
@@ -623,108 +622,74 @@ geometry exactly. Map-only actions may use null address.
 Deleting an address is blocked while non-deleted control records or requested
 actions reference it, consistent with shared field-work support lifecycle rules.
 
-## Chemical Applications
+## Treatments
 
-`recordChemicalApplication` persists exactly one insecticide application.
+`recordTreatment` writes a Treatment, every line, and every line's batch links
+in one transaction. `docs/treatment-spec.md` has the full rules.
 
-Minimum required facts:
+Treatment facts:
 
-- `applicationId`
-- `insecticideId`
-- `amountApplied > 0`
-- `applicationUnitId`
+- `treatmentId`
 - `applicationDate`
 - `applicatorProfileId` defaulting to actor
 - `locationSource`
 - `context`
+- optional `applicationMethodId`, `addressId`, `vehicleId`, `equipmentId`,
+  `requestedControlActionId`, `metadata`
+- optional `formulationId`, `mixAmount` and `mixUnitId`, which travel together
+- `applications`, the lines, at least one
 
-Optional fields:
-
-- `applicationMethodId`
-- `addressId`
-- `vehicleId`
-- `equipmentId`
-- `requestedControlActionId`
-- initial `applicationBatches`
-- `metadata`
-
-`applicationMethodId` is optional. Product, amount/unit, date, performer, and
-location are the core chemical application facts.
-
-`amountApplied` is a positive finite number and may be fractional. It is not
-converted automatically when insecticide or unit fields change.
-
-Initial application batches use explicit child ID mappings:
+Each line is spelled as its row, following the `/commands/{table}` rule for
+nested child rows:
 
 ```ts
-applicationBatches?: readonly {
-  readonly applicationBatchId: DomainId;
-  readonly insecticideBatchId: DomainId;
+applications: readonly {
+  id: DomainId;
+  insecticide_id: DomainId;
+  amount_applied: number;
+  application_unit_id: DomainId;
+  application_batches?: readonly { id: DomainId; insecticide_batch_id: DomainId }[];
 }[];
 ```
 
-The domain builder rejects duplicate `applicationBatchId` values and duplicate
-`insecticideBatchId` values in the same create payload. Server validation
-ensures each batch belongs to the selected insecticide.
+`amount_applied` is a positive finite number and may be fractional. It is not
+converted when the Insecticide or unit changes. The domain builder refuses an
+empty list and a repeated `insecticide_id`. The server checks each batch
+against its line's Insecticide.
 
-`updateChemicalApplicationFieldDetails` owns ordinary editable facts:
+`updateTreatmentFieldDetails` owns `applicationDate`, `applicatorProfileId`,
+`applicationMethodId`, `vehicleId`, `equipmentId`, `metadata`, and the
+Formulation set, which it sets or clears as one.
 
-- `applicationDate`
-- `applicatorProfileId`
-- `applicationMethodId`
-- `insecticideId`
-- `amountApplied`
-- `applicationUnitId`
-- `vehicleId`
-- `equipmentId`
-- `metadata`
+`updateTreatmentLocationAndContext` owns `locationSource`, `addressId`,
+`context` and `requestedControlActionId`. It rejects inconsistent requested
+action links. Clearing or changing the link does not alter requested action
+resolution state. `mission_item_id` cannot change after create.
 
-Changing `insecticideId` is a guarded correction:
+`reviseTreatmentLines` carries the full set of lines the Treatment should have,
+each with its batches. The server inserts a line whose id it has not stored,
+updates a stored one whose fields or batches changed, and soft-deletes a stored
+live line missing from the set, with its batch links. The at-least-one-line
+rule, the one-line-per-Insecticide rule and the recipe check run against the
+final set. A kept line may change its Insecticide in place. The revise reads no
+acknowledgement: a line left out is a removal the crew made on the form.
 
-- collector may change it only on their own application within 30 days
-- manager-and-above may correct older or other-profile applications
-- new insecticide must be active, non-deleted, and same organization
-- incompatible existing application batches cause rejection unless
-  `acknowledgedBatchClearance` is true
-- with acknowledgement, incompatible batch links are soft-deleted
-- amount and unit are not automatically changed
+A save that changes the header and the lines names both intents in one PATCH.
 
-`updateChemicalApplicationLocationAndContext` owns:
+A reference is refused only when the write changes it to an inactive or deleted
+catalog row. A kept line or batch link whose Insecticide, unit or batch has since
+been deactivated passes.
 
-- `locationSource`
-- `addressId`
-- `context`
-- `requestedControlActionId`
-
-Location/context changes use normal correction permissions and reject
-inconsistent requested action links. Requested action links may be cleared or
-changed. Clearing or changing the link does not alter requested action
-resolution state.
-
-`addChemicalApplicationBatch` requires:
-
-- `applicationBatchId`
-- `applicationId`
-- `insecticideBatchId`
-
-`removeChemicalApplicationBatch` operates by `applicationBatchId`.
-
-Collectors can add/remove batch links only for their own applications within 30
-days of `applicationDate`. Managers can correct later or other-profile
-applications. Adding requires an active, non-deleted batch for the parent
-insecticide. Removing old links is allowed even if the batch is now inactive.
-
-`deleteChemicalApplication` soft-deletes the application. It also soft-deletes
-direct comments, direct additional personnel, and application batch links.
+`deleteTreatment` soft-deletes the Treatment and its lines, and with them its
+batch links, direct comments, direct additional personnel and tag items.
 Deletion requires:
 
-- `acknowledgedSupportRecordDeletion` when active comments or additional
-  personnel exist
+- `acknowledgedSupportRecordDeletion` when active comments, additional
+  personnel or tag items exist
 - `acknowledgedBatchDeletion` when active batch links exist
 
-Collectors can delete their own standalone unlinked applications within 30 days
-only when no support rows or batch links exist. If linked to a requested control
-action, deletion requires manager-and-above.
+Collectors can delete their own standalone Treatment within 30 days only when no
+support rows, batch links or requested control action link exist.
 
 ## Source Reductions
 
@@ -989,14 +954,14 @@ requested actions may be linked for backfill/correction.
 
 Type matching is required:
 
-- chemical application -> `controlType = 'application'`
+- Treatment -> `controlType = 'application'`
 - source reduction -> `controlType = 'source_reduction'`
 - biocontrol -> `controlType = 'biocontrol'`
 - outreach -> `controlType = 'outreach'`
 
 Method mismatch is allowed only with acknowledgement. If the request has
 `recommendedMethodId` and the actual action has a different method, require an
-explicit method mismatch acknowledgement. Chemical applications may also omit
+explicit method mismatch acknowledgement. Treatments may also omit
 `applicationMethodId`; if linked to a request with a recommended application
 method, omission requires acknowledgement.
 
@@ -1046,7 +1011,7 @@ dates cover the current need.
 
 Actual action recording:
 
-- collector-and-above can record chemical applications, source reductions,
+- collector-and-above can record Treatments, source reductions,
   outreach actions, and biocontrol actions
 - collectors act only as themselves
 - managers can backfill or correct on behalf of another active profile
@@ -1061,19 +1026,21 @@ The role floors and the performer correction window are enforced in
 `apps/server/src/command-permissions.ts` and
 `apps/server/src/command-ownership.ts`. A collector reaching an `update*` command
 on one of these records must be the stored performer, meaning
-`applicator_profile_id` for applications, `technician_profile_id` for the rest,
+`applicator_profile_id` for Treatments, `technician_profile_id` for the rest,
 and `requested_by_profile_id` for requests. The action date must also be within
 30 days, measured from the action date rather than from when the row was written.
+For a Treatment that floor is `OWN_TREATMENT`, and it covers the lines: changing
+a line's Insecticide is the same check as any other edit.
 
 Deletion carries the same performer rule plus the escalations this section names.
-`deleteChemicalApplication`, `deleteSourceReduction`, `deleteOutreachAction`,
+`deleteTreatment`, `deleteSourceReduction`, `deleteOutreachAction`,
 `deleteBiocontrolAction`, and `deleteRequestedControlAction` reach a collector's
 own record inside the window only while nothing depends on it. What escalates,
 checked in that order and reported by name so "ask a manager" always comes with a
 reason:
 
 - active comments or additional personnel on the record;
-- active batch links, for a chemical application;
+- active batch links on any line, for a Treatment;
 - a linked requested control action;
 - for a request: any non-deleted actual action or mission item referencing it,
   or its own resolution.
@@ -1123,12 +1090,16 @@ created-row IDs are:
 - `insecticideBatchId`
 - `formulationId`
 - `formulationInsecticideId`
-- `applicationId`
-- `applicationBatchId`
+- `treatmentId`
+- the `id` of each line and each line batch link, inside `applications`
 - `sourceReductionId`
 - `outreachActionId`
 - `biocontrolActionId`
 - `requestedControlActionId`
+
+A Treatment and its lines are one replay-safe command. `recordTreatment` and a
+PATCH carrying `reviseTreatmentLines` are each one queued command, and a refused
+one holds back the queued commands that name the same Treatment.
 
 Control-specific replay must also revalidate correction windows, unit type
 compatibility, requested-action type/context/method compatibility, batch
@@ -1159,7 +1130,7 @@ Control commands do not create comments or additional personnel inline.
 
 Shared field-work comment targets already include:
 
-- `application`
+- `treatment`
 - `sourceReduction`
 - `outreachAction`
 - `biocontrolAction`
@@ -1167,7 +1138,7 @@ Shared field-work comment targets already include:
 
 Shared additional personnel targets already include:
 
-- `application`
+- `treatment`
 - `sourceReduction`
 - `outreachAction`
 - `biocontrolAction`
@@ -1268,10 +1239,8 @@ Structured issue paths should match command payload names, for example:
 - `ControlActionContext`
 - `ControlType`
 - `InsecticideType`
-- `ApplicationBatchInput`
 - formulation helper types
 - `calculateFormulationComponentAmounts`
-- `expandFormulationApplicationCommands`
 
 Keep implementation style consistent with `docs/domain-command-contract.md`.
 Control-specific conventions are `LocalDateString` for dates, `Date` objects
@@ -1377,6 +1346,19 @@ Vehicle names and equipment names carry no unique index, deliberately.
 
 ### Association uniqueness
 
+One live Chemical Application per Treatment and Insecticide. It is an exclusion
+constraint rather than a unique index so that it can be deferred: a revise that
+swaps two lines' Insecticides passes through a moment where both name the same
+one.
+
+```sql
+alter table applications
+  add constraint applications_active_treatment_insecticide_excl
+  exclude using btree (treatment_id with =, insecticide_id with =)
+  where (deleted_at is null)
+  deferrable initially deferred;
+```
+
 One active application and batch link:
 
 ```sql
@@ -1444,7 +1426,8 @@ When implemented, add focused unit tests for the domain builders and helpers:
 - requested-action update split behavior
 - acknowledgement flags carried in payloads
 - formulation amount calculation
-- formulation expansion into ordinary chemical application commands
+- Treatment line sets: at least one line, one line per Insecticide, a whole
+  Formulation set
 
 Server-only rules such as same-organization checks, permissions, active
 references, unit compatibility, and lifecycle detach behavior should be covered
