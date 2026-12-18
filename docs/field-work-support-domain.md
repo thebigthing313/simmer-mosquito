@@ -430,7 +430,7 @@ target has one:
 
 - `collections.collected_by_profile_id`
 - `inspections.inspected_by_profile_id`
-- `applications.applicator_profile_id`
+- `treatments.applicator_profile_id`
 - `source_reductions.technician_profile_id`
 - `outreach_actions.technician_profile_id`
 - `biocontrol_actions.technician_profile_id`

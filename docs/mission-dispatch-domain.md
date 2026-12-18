@@ -75,7 +75,7 @@ Mission item commands:
 
 Mission execution helper commands:
 
-- `missionDispatch.recordChemicalApplicationForMissionItem`
+- `missionDispatch.recordTreatmentForMissionItem`
 - `missionDispatch.recordSourceReductionForMissionItem`
 - `missionDispatch.recordOutreachActionForMissionItem`
 - `missionDispatch.recordBiocontrolActionForMissionItem`
@@ -524,7 +524,7 @@ reference it. Completed/cancelled mission history may retain inactive types.
 
 Add nullable `mission_item_id` columns to actual action tables:
 
-- `applications`
+- `treatments`
 - `source_reductions`
 - `outreach_actions`
 - `biocontrol_actions`
@@ -570,7 +570,7 @@ would name rules that do not exist.
 
 Implemented in `apps/server/src/writers/mission-dispatch/mission-execution.ts`
 and reached through the action's own table endpoint (`POST
-/commands/applications`, `/commands/source_reductions`,
+/commands/treatments`, `/commands/source_reductions`,
 `/commands/biocontrol_actions`, `/commands/outreach_actions`) by naming one of
 them in `intents` and sending `mission_item_id` in the body. Outreach is recorded
 from `/public-engagement/outreach` in the UI but its table is a control-operations
@@ -588,9 +588,9 @@ Defaults the server fills when the command omits them:
 - method: `missions.planned_method_id`. For source reduction, outreach, and
   biocontrol the column is required, so a mission planned without a method and
   executed without one is refused (`mission_method_required`) rather than
-  invented. A chemical application's method is nullable, so the plan is a
-  default there and never a requirement: refusing would make a mission-recorded
-  application stricter than the same application recorded off-mission.
+  invented. A Treatment's method is nullable, so the plan is a default there and
+  never a requirement: refusing would make a mission-recorded Treatment stricter
+  than the same Treatment recorded off-mission.
 
 The mission row is locked before it is read, so the auto-start that may follow
 cannot race a concurrent one.
@@ -618,10 +618,10 @@ Actual control action deletion or detach preserves mission item progress.
 Managers can explicitly reopen mission items if a correction means the target is
 no longer handled.
 
-Multiple actual actions per mission item are allowed. Formulations remain a UI
-convenience that expands into discrete chemical application records.
+Multiple actual actions per mission item are allowed. A stop is completed once
+per Treatment, however many lines it holds.
 
-Mission helpers may include chemical application batch links. They do not create
+A Treatment recorded from a stop carries its lines and their batch links. They do not create
 additional personnel or comments inline. Additional personnel and comments use
 shared field-work commands, except for mission cancel/reopen lifecycle comments.
 
@@ -665,7 +665,7 @@ created-row IDs are:
 - `missionId`
 - `missionItemId`
 - actual action IDs inside helper commands
-- chemical application batch IDs inside helper commands
+- line and batch link IDs inside `recordTreatmentForMissionItem`
 - lifecycle comment IDs for cancel/reopen
 
 Mission-specific replay must also revalidate assignment, lifecycle,
@@ -752,11 +752,11 @@ create index mission_items_skipped_idx
 Actual action mission links:
 
 ```sql
-alter table applications
+alter table treatments
   add column mission_item_id uuid references mission_items(id) on delete set null;
 
-create index applications_mission_item_idx
-  on applications (mission_item_id)
+create index treatments_mission_item_idx
+  on treatments (mission_item_id)
   where deleted_at is null and mission_item_id is not null;
 
 alter table source_reductions
